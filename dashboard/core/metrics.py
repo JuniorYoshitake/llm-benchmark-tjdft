@@ -102,3 +102,31 @@ def consistencia(pp: pd.DataFrame) -> pd.DataFrame:
     g = pp.groupby("nome")["acuracia"].agg(maximo="max", minimo="min")
     g["amplitude"] = g["maximo"] - g["minimo"]
     return g.reset_index()
+
+
+def variacao_execucoes(df: pd.DataFrame, execucoes: pd.DataFrame) -> pd.DataFrame:
+    """Compara execuções repetidas da mesma configuração (exec. 1 × exec. 2) nas mesmas questões válidas."""
+    ev = avaliaveis(df)
+    ex = execucoes[execucoes["nome"].isin(ev["nome"].unique())]
+    linhas = []
+    for (base, rac), g in ex.groupby(["base", "raciocinio"]):
+        if len(g) < 2:
+            continue
+        g = g.sort_values("n_exec")
+        a, b = g["nome"].iat[0], g["nome"].iat[1]
+        w = ev[ev["nome"].isin([a, b])]
+        letra = w.pivot_table(index=["id_prova", "Nquestao"], columns="nome", values="letra", aggfunc="first",
+                              dropna=False)
+        ac = w.pivot_table(index=["id_prova", "Nquestao"], columns="nome", values="acertou", aggfunc="first")
+        ac = ac.dropna()
+        if ac.empty:
+            continue
+        letra = letra.reindex(ac.index).fillna("—")
+        linhas.append({
+            "Modelo": base + (" (com raciocínio)" if rac == "Com" else ""), "exec1": a, "exec2": b,
+            "Questões": len(ac), "Acurácia exec. 1": ac[a].mean(), "Acurácia exec. 2": ac[b].mean(),
+            "Respostas diferentes": int((letra[a] != letra[b]).sum()),
+            "Só exec. 1 acertou": int(((ac[a] == 1) & (ac[b] == 0)).sum()),
+            "Só exec. 2 acertou": int(((ac[a] == 0) & (ac[b] == 1)).sum()),
+        })
+    return pd.DataFrame(linhas)

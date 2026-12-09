@@ -23,14 +23,17 @@ Testes: `python -m unittest discover -s dashboard/tests`
 | 01 Ranking de acurácia | Acurácia geral com IC 95%, ao lado da comparação direta A × B (teste de McNemar) |
 | 02 Desempenho por prova | Linhas com a acurácia em cada prova e tabela com a amplitude entre provas |
 | 03 Ranking por prova | Corrida de barras (▶) com o ranking em cada prova |
-| 04 Tempo e eficiência | Tempo × acurácia e distribuição dos tempos |
-| 05 Tabela de resultados | Visões agregada e por prova, com download em CSV |
+| 04 Tamanho × acurácia | Acurácia de cada variante por tamanho (E2B → 31B), com a média de cada tamanho |
+| 05 Variação entre execuções | Quantas respostas mudaram entre exec. 1 e exec. 2 da mesma configuração |
+| 06 Tempo e eficiência | Tempo × acurácia e distribuição dos tempos |
+| 07 Tabela de resultados | Visões agregada e por prova, com download em CSV |
+| 08 Sobre os modelos selecionados | Descrição de cada tamanho e empresas com uso público documentado (`core/modelos_info.py`) |
 | Metodologia | Seção recolhível com regras de cálculo e notas sobre os dados |
 
 **Filtros:**
 - **Raciocínio:** botões Sem / Com / Ambos; abre em "Sem".
 - **Modelos e Provas:** listas de seleção no estilo do Power BI, com "Selecionar tudo".
-- **Intervalo de questões:** um controle por prova.
+- **Intervalo de questões:** fica em "Filtro avançado", recolhido por padrão, porque recortes pequenos deixam a acurácia instável.
 
 Todas as seções usam o mesmo recorte.
 

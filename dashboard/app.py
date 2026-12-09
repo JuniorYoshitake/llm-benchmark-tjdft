@@ -15,6 +15,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from core import charts as C  # noqa: E402
 from core import data as D  # noqa: E402
 from core import metrics as M  # noqa: E402
+from core import modelos_info as INFO  # noqa: E402
 from core import theme as T  # noqa: E402
 
 st.set_page_config(page_title="Benchmark LLM · TJDFT", page_icon="⚖️", layout="wide")
@@ -113,20 +114,24 @@ with st.sidebar:
     lista("Provas", [(_k_prov(p), ROTULO[p]) for p in PROVAS], "all_prov")
     provas_sel = [p for p in PROVAS if SS[_k_prov(p)]]
 
-    intervalos: dict[str, tuple[int, int]] = {}
-    if provas_sel:
-        st.markdown('<div class="side-label">Intervalo de questões</div>', unsafe_allow_html=True)
-    for p in provas_sel:
-        nums = NUMEROS[p]
-        ini, fim = st.select_slider(f"Prova {ROTULO[p]}", options=nums, value=(nums[0], nums[-1]),
-                                    key=f"rng_{p}_{SS['_v']}_{SS['_vp'][p]}")
-        q = QUESTOES[(QUESTOES["id_prova"] == p) & QUESTOES["Nquestao"].between(ini, fim)]
-        c1, c2 = st.columns([3, 1.2], vertical_alignment="center")
-        c1.markdown(f'<div class="range-meta">Q{ini}–Q{fim} · {int(q["avaliavel"].sum())} válidas de {len(q)}</div>',
-                    unsafe_allow_html=True)
-        c2.button("Tudo", key=f"rst_{p}", on_click=_reset_intervalo, args=(p,), width="stretch",
-                  disabled=(ini, fim) == (nums[0], nums[-1]))
-        intervalos[p] = (ini, fim)
+    intervalos: dict[str, tuple[int, int]] = {p: (NUMEROS[p][0], NUMEROS[p][-1]) for p in provas_sel}
+    recortado = False
+    with st.expander("Filtro avançado: intervalo de questões"):
+        st.caption("Recortes pequenos deixam a acurácia instável. Use com cautela.")
+        for p in provas_sel:
+            nums = NUMEROS[p]
+            ini, fim = st.select_slider(f"Prova {ROTULO[p]}", options=nums, value=(nums[0], nums[-1]),
+                                        key=f"rng_{p}_{SS['_v']}_{SS['_vp'][p]}")
+            q = QUESTOES[(QUESTOES["id_prova"] == p) & QUESTOES["Nquestao"].between(ini, fim)]
+            c1, c2 = st.columns([3, 1.2], vertical_alignment="center")
+            c1.markdown(f'<div class="range-meta">Q{ini}–Q{fim} · {int(q["avaliavel"].sum())} válidas de '
+                        f'{len(q)}</div>', unsafe_allow_html=True)
+            c2.button("Tudo", key=f"rst_{p}", on_click=_reset_intervalo, args=(p,), width="stretch",
+                      disabled=(ini, fim) == (nums[0], nums[-1]))
+            intervalos[p] = (ini, fim)
+            recortado |= (ini, fim) != (nums[0], nums[-1])
+    if recortado:
+        st.caption("⚠ Intervalo de questões ativo.")
 
     st.button("Restaurar filtros", on_click=_padrao, width="stretch")
 
@@ -263,8 +268,42 @@ else:
     grafico(C.corrida(PP, ORDEM_PROVAS, EST))
 
 
-# ==================================================================== 04 · tempo
-secao("04", "Tempo e eficiência", "máquinas diferentes por execução · tempos indicativos · sem dados de custo")
+# ==================================================================== 04 · tamanho × acurácia
+secao("04", "Tamanho × acurácia", "cada ponto é uma variante · traço = média do tamanho")
+if RES.dropna(subset=["acuracia"]).empty:
+    vazio("O recorte só tem questões anuladas.")
+else:
+    c1, c2 = st.columns([1.6, 1], gap="medium")
+    with c1:
+        grafico(C.tamanho_acuracia(RES, EST, C.ORDEM_GRUPOS(EXEC)))
+    with c2:
+        tam = (RES.dropna(subset=["acuracia"]).groupby("grupo")["acuracia"].agg(["mean", "min", "max", "size"])
+               .reindex([g for g in C.ORDEM_GRUPOS(EXEC) if g in set(RES["grupo"])]))
+        tam = tam.reset_index().rename(columns={"grupo": "Tamanho", "mean": "Média", "min": "Mín.", "max": "Máx.",
+                                                 "size": "Variantes"})
+        st.dataframe(tam.style.format({c: (lambda v: T.pct(v)) for c in ["Média", "Mín.", "Máx."]}),
+                     width="stretch", hide_index=True)
+        st.caption("Média simples das variantes de cada tamanho no recorte.")
+
+
+# ==================================================================== 05 · exec. 1 × exec. 2
+secao("05", "Variação entre execuções", "mesma configuração rodada duas vezes (pasta _v2)")
+VAR = M.variacao_execucoes(DF, EXEC)
+if VAR.empty:
+    vazio("Marque as duas execuções de um mesmo modelo (exec. 1 e exec. 2) para comparar.")
+else:
+    cards = ""
+    for _, r in VAR.iterrows():
+        cards += kpi(r["Modelo"], f'{r["Respostas diferentes"]} de {r["Questões"]}',
+                     f'respostas diferentes · acurácia {T.pct(r["Acurácia exec. 1"])} → {T.pct(r["Acurácia exec. 2"])}'
+                     f' · só exec. 1 acertou: {r["Só exec. 1 acertou"]} · só exec. 2: {r["Só exec. 2 acertou"]}')
+    st.markdown(f'<div class="kpis kpis-4">{cards}</div>', unsafe_allow_html=True)
+    st.caption("Mesmas configurações (temperatura 0, seed 42), rodadas em máquinas diferentes. A diferença indica "
+               "quanto o resultado pode variar só por repetir a execução.")
+
+
+# ==================================================================== 06 · tempo
+secao("06", "Tempo e eficiência", "máquinas diferentes por execução · tempos indicativos · sem dados de custo")
 if DF["tempo_s"].notna().sum() == 0:
     vazio("Sem tempos registrados.")
 else:
@@ -275,8 +314,8 @@ else:
         grafico(C.tempo_distribuicao(DF, EST, ORDEM_RANK))
 
 
-# ==================================================================== 05 · tabela
-secao("05", "Tabela de resultados", "clique no cabeçalho para ordenar")
+# ==================================================================== 07 · tabela
+secao("07", "Tabela de resultados", "clique no cabeçalho para ordenar")
 visao = st.segmented_control("Visão", ["Agregado", "Por prova"], default="Agregado", key="tab_visao",
                              label_visibility="collapsed") or "Agregado"
 if visao == "Agregado":
@@ -301,6 +340,28 @@ st.dataframe(t.style.format({"Acurácia": lambda v: T.pct(v) if v == v else "n/d
              width="stretch", hide_index=True, height=min(640, 35 * (len(t) + 1) + 3))
 st.caption("Sem letra e falhas contam como erro (regra do benchmark). Tempo e tokens: medianas.")
 st.download_button("Baixar CSV", t.to_csv(index=False).encode("utf-8-sig"), "resultados.csv", "text/csv")
+
+
+# ==================================================================== 08 · resumo dos modelos
+secao("08", "Sobre os modelos selecionados", "informações públicas · fontes abaixo")
+grupos_sel = [g for g in C.ORDEM_GRUPOS(EXEC) if g in set(EXEC.loc[EXEC["nome"].isin(NOMES), "grupo"])]
+linhas = []
+for g in grupos_sel:
+    info = INFO.TAMANHOS.get(g, {})
+    do_grupo = RES[RES["grupo"] == g].dropna(subset=["acuracia"])
+    desempenho = ""
+    if not do_grupo.empty:
+        mel = do_grupo.iloc[0]
+        desempenho = (f" Aqui: {len(do_grupo)} variante(s), de {T.pct(do_grupo['acuracia'].min())} a "
+                      f"{T.pct(do_grupo['acuracia'].max())}; melhor: {mel['nome']}.")
+    uso = info.get("uso") or "nenhum caso público encontrado."
+    linhas.append(f'<div class="duel-row" style="display:block"><b>{dot(do_grupo["nome"].iat[0]) if len(do_grupo) else ""}'
+                  f'{g}</b> — {info.get("descricao", "")}{desempenho}<br><span style="color:{T.INK_3}">Quem usa: '
+                  f'{uso}</span></div>')
+familia_txt = INFO.FAMILIA.get(FAMILIA or "", "")
+st.markdown(f'<div class="duel">{"<p style=margin-top:0>" + familia_txt + "</p>" if familia_txt else ""}'
+            f'{"".join(linhas)}</div>', unsafe_allow_html=True)
+st.caption("Fontes: " + " · ".join(f"[{t}]({u})" for t, u in INFO.FONTES))
 
 
 # ==================================================================== metodologia

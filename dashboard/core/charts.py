@@ -11,6 +11,11 @@ TRACOS = ["solid", "dash", "dot", "dashdot", "longdash", "longdashdot"]
 SIMBOLOS = ["circle", "square", "diamond", "triangle-up", "x", "star"]
 
 
+def ORDEM_GRUPOS(execucoes: pd.DataFrame) -> list[str]:  # noqa: N802
+    """Grupos de tamanho na ordem de exibição (menor para maior)."""
+    return list(dict.fromkeys(execucoes["grupo"]))
+
+
 def estilos(execucoes: pd.DataFrame) -> dict[str, dict]:
     """Cor por grupo de tamanho (ordem fixa) e traço/símbolo por variante, para TODAS as execuções."""
     grupos = list(dict.fromkeys(execucoes["grupo"]))
@@ -199,4 +204,34 @@ def tempo_distribuicao(df: pd.DataFrame, est: dict, nomes: list[str]) -> go.Figu
     fig.update_xaxes(type="log", title="Segundos por questão (escala log)", showgrid=True, gridcolor=T.GRID,
                      tickvals=marcas, ticktext=[T.num(t, 2 if t < 0.1 else (1 if t < 1 else 0)) for t in marcas])
     fig.update_yaxes(showgrid=False, tickfont=dict(color=T.INK, size=11.5))
+    return fig
+
+
+def tamanho_acuracia(res: pd.DataFrame, est: dict, ordem_grupos: list[str]) -> go.Figure:
+    """Acurácia de cada variante por tamanho de modelo; linha pontilhada liga as médias de cada tamanho."""
+    d = res.dropna(subset=["acuracia"])
+    grupos = [g for g in ordem_grupos if g in set(d["grupo"])]
+    pos = {g: i for i, g in enumerate(grupos)}
+    fig = go.Figure()
+    medias = d.groupby("grupo")["acuracia"].mean().reindex(grupos)
+    fig.add_trace(go.Scatter(x=list(range(len(grupos))), y=medias.values, mode="lines+markers",
+                             marker=dict(symbol="line-ew", size=26, line=dict(width=2, color=T.INK_3)),
+                             line=dict(color=T.INK_3, width=1.2, dash="dot"),
+                             customdata=[T.pct(v) for v in medias.values],
+                             hovertemplate="Média do tamanho: %{customdata}<extra></extra>"))
+    for g in grupos:
+        sub = d[d["grupo"] == g].reset_index(drop=True)
+        n = len(sub)
+        for i, r in sub.iterrows():
+            e = est[r["nome"]]
+            fig.add_trace(go.Scatter(
+                x=[pos[g] + (i - (n - 1) / 2) * 0.08], y=[r["acuracia"]], mode="markers",
+                marker=dict(size=12, color=e["cor"], symbol=e["simbolo"], line=dict(color=T.SURFACE, width=1.5)),
+                hovertemplate=f"<b>{r['nome']}</b><br>{T.pct(r['acuracia'])}<extra></extra>",
+            ))
+    fig.add_hline(ACASO, line=dict(color=T.INK_3, width=1, dash="dot"))
+    _base(fig, h=400, legenda=False)
+    fig.update_xaxes(tickvals=list(range(len(grupos))), ticktext=grupos, range=[-0.5, len(grupos) - 0.5],
+                     title="Tamanho do modelo (menor → maior)", tickfont=dict(color=T.INK, size=13))
+    fig.update_yaxes(range=[0, 1], tickformat=".0%", dtick=0.2, title="Acurácia")
     return fig
