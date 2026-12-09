@@ -11,25 +11,13 @@ INK = "#1b1b19"
 INK_2 = "#56554f"
 INK_3 = "#8a8983"
 GRID = "#eeece7"
+GRID_STRONG = "#dcdad3"   # marca d'água (ex.: ano na corrida de barras)
 ACCENT = "#1f4f8b"        # azul-petróleo institucional (destaques e interações)
 NEUTRAL = "#b9b7ae"       # gabarito / referência
 
 # Paleta categórica validada (ordem fixa; a cor segue o modelo, nunca o ranking)
 SERIES = ["#2a78d6", "#eb6834", "#1baf7a", "#eda100", "#e87ba4", "#008300", "#6250d6", "#e34948"]
-# Sequencial (uma matiz, claro -> escuro) e divergente (dois polos + cinza neutro)
-SEQ = ["#f3f7fd", "#cde2fb", "#9ec5f4", "#6da7ec", "#3987e5", "#256abf", "#184f95", "#0d366b"]
-DIV = [[0.0, "#c2410c"], [0.25, "#f2a27d"], [0.5, "#f1f0ec"], [0.75, "#86b6ef"], [1.0, "#184f95"]]
-
-# Situação da resposta no mapa de questões
-SIT_CORES = {"Acerto": "#256abf", "Erro": "#e3e1da", "Sem letra válida": "#eda100",
-             "Falha de inferência": "#8a8983"}
-
 FONT = "Inter, 'Segoe UI', system-ui, -apple-system, 'Helvetica Neue', Arial, sans-serif"
-
-
-def cores_modelos(nomes: list[str]) -> dict[str, str]:
-    """Atribui cores na ordem fixa da lista completa de modelos (não da seleção)."""
-    return {n: SERIES[i % len(SERIES)] for i, n in enumerate(nomes)}
 
 
 # --------------------------------------------------------------------------
@@ -94,6 +82,8 @@ h1, h2, h3, h4 {{ color: {INK}; letter-spacing: -0.01em; }}
 .kpis {{ display:grid; grid-template-columns: repeat(5, minmax(0,1fr)); gap:.7rem; margin-bottom:1.2rem; }}
 @media (max-width: 1100px) {{ .kpis {{ grid-template-columns: repeat(3, minmax(0,1fr)); }} }}
 @media (max-width: 700px)  {{ .kpis {{ grid-template-columns: repeat(2, minmax(0,1fr)); }} }}
+.kpis.kpis-4 {{ grid-template-columns: repeat(4, minmax(0,1fr)); }}
+@media (max-width: 900px) {{ .kpis.kpis-4 {{ grid-template-columns: repeat(2, minmax(0,1fr)); }} }}
 .kpi {{ background:{SURFACE}; border:1px solid {BORDER}; border-radius:10px; padding:.75rem .9rem .7rem; min-width:0; }}
 .kpi-label {{ font-size:.72rem; text-transform:uppercase; letter-spacing:.07em; color:{INK_3}; font-weight:600; }}
 .kpi-value {{ font-size:1.55rem; font-weight:680; color:{INK}; margin-top:.15rem; line-height:1.15;
@@ -112,6 +102,12 @@ h1, h2, h3, h4 {{ color: {INK}; letter-spacing: -0.01em; }}
 .empty {{ font-size:.86rem; color:{INK_2}; background:{SURFACE}; border:1px dashed {BORDER};
   padding:1rem; border-radius:8px; text-align:center; }}
 
+.panel-title {{ font-size:.86rem; font-weight:650; color:{INK}; margin:.1rem 0 .5rem; }}
+.slicer-group {{ font-size:.68rem; letter-spacing:.07em; text-transform:uppercase; color:{INK_3};
+  font-weight:600; margin:.45rem 0 .1rem; }}
+section[data-testid="stSidebar"] div[data-testid="stCheckbox"] {{ margin-bottom:-.55rem; }}
+section[data-testid="stSidebar"] div[data-testid="stCheckbox"] label p {{ font-size:.88rem; color:{INK}; }}
+section[data-testid="stSidebar"] div[data-testid="stVerticalBlockBorderWrapper"] {{ background:{SURFACE}; }}
 .duel {{ background:{SURFACE}; border:1px solid {BORDER}; border-radius:10px; padding:.9rem 1rem; }}
 .duel-row {{ display:flex; justify-content:space-between; align-items:baseline; padding:.28rem 0;
   border-bottom:1px solid {GRID}; font-size:.86rem; color:{INK_2}; }}
@@ -121,7 +117,6 @@ h1, h2, h3, h4 {{ color: {INK}; letter-spacing: -0.01em; }}
 
 div[data-testid="stPlotlyChart"] {{ background:{SURFACE}; border:1px solid {BORDER}; border-radius:10px;
   padding:.35rem .4rem .1rem; box-sizing:border-box; }}
-section[data-testid="stSidebar"] [data-testid="stMultiSelect"] div {{ max-height:none !important; }}
 /* Responsivo: colunas lado a lado quebram para baixo quando a largura não comporta o conteúdo */
 div[data-testid="stHorizontalBlock"] {{ flex-wrap: wrap; }}
 div[data-testid="stHorizontalBlock"] > div[data-testid="stColumn"] {{ min-width: min(100%, 320px); }}

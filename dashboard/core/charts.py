@@ -1,271 +1,202 @@
-"""Gráficos Plotly com um único estilo. Recebem DataFrames já filtrados/agregados."""
+"""Gráficos Plotly. Cor = tamanho do modelo; traço/marcador = variante dentro do tamanho."""
 from __future__ import annotations
 
-import numpy as np
 import pandas as pd
 import plotly.graph_objects as go
-from plotly.subplots import make_subplots
 
 from . import theme as T
 
-ACASO = 0.20  # acerto esperado ao acaso em questões com 5 alternativas
+ACASO = 0.20  # acerto esperado ao acaso (5 alternativas)
+TRACOS = ["solid", "dash", "dot", "dashdot", "longdash", "longdashdot"]
+SIMBOLOS = ["circle", "square", "diamond", "triangle-up", "x", "star"]
 
 
-def _base(fig: go.Figure, h: int = 360, legenda: bool = True) -> go.Figure:
+def estilos(execucoes: pd.DataFrame) -> dict[str, dict]:
+    """Cor por grupo de tamanho (ordem fixa) e traço/símbolo por variante, para TODAS as execuções."""
+    grupos = list(dict.fromkeys(execucoes["grupo"]))
+    cor = {g: T.SERIES[i % len(T.SERIES)] for i, g in enumerate(grupos)}
+    out = {}
+    for g, sub in execucoes.groupby("grupo", sort=False):
+        for j, nome in enumerate(sub["nome"]):
+            out[nome] = {"cor": cor[g], "traco": TRACOS[j % len(TRACOS)], "simbolo": SIMBOLOS[j % len(SIMBOLOS)],
+                         "grupo": g}
+    return out
+
+
+def _base(fig: go.Figure, h: int, legenda: bool = True) -> go.Figure:
     fig.update_layout(
-        height=h, margin=dict(l=8, r=16, t=12, b=8),
-        paper_bgcolor=T.SURFACE, plot_bgcolor=T.SURFACE,
-        font=dict(family=T.FONT, size=12.5, color=T.INK_2),
-        separators=",.",
-        showlegend=legenda,
-        legend=dict(orientation="h", yanchor="top", y=-0.16, x=0, title=None,
-                    font=dict(size=12, color=T.INK_2), itemclick="toggleothers"),
-        hoverlabel=dict(bgcolor=T.SURFACE, bordercolor=T.BORDER, font=dict(family=T.FONT, color=T.INK, size=12.5)),
+        height=h, margin=dict(l=8, r=16, t=16, b=8), paper_bgcolor=T.SURFACE, plot_bgcolor=T.SURFACE,
+        font=dict(family=T.FONT, size=12.5, color=T.INK_2), separators=",.", showlegend=legenda,
+        legend=dict(title=None, font=dict(size=12, color=T.INK_2)),
+        hoverlabel=dict(bgcolor=T.SURFACE, bordercolor=T.BORDER, font=dict(family=T.FONT, color=T.INK)),
         modebar=dict(remove=["lasso2d", "select2d", "autoScale2d", "toggleSpikelines"]),
     )
-    fig.update_xaxes(showgrid=False, linecolor=T.BORDER, tickcolor=T.BORDER, ticks="", zeroline=False,
-                     title_font=dict(size=12, color=T.INK_3))
-    fig.update_yaxes(gridcolor=T.GRID, zeroline=False, linecolor=T.BORDER, ticks="",
-                     title_font=dict(size=12, color=T.INK_3))
+    fig.update_xaxes(showgrid=False, linecolor=T.BORDER, ticks="", zeroline=False, title_font=dict(color=T.INK_3))
+    fig.update_yaxes(gridcolor=T.GRID, zeroline=False, linecolor=T.BORDER, ticks="", title_font=dict(color=T.INK_3))
     return fig
 
 
-def _linha_acaso(fig: go.Figure, eixo: str = "y", **kw) -> None:
-    common = dict(line=dict(color=T.INK_3, width=1, dash="dot"), layer="below")
-    if eixo == "y":
-        fig.add_hline(ACASO, **common, **kw)
-    else:
-        fig.add_vline(ACASO, **common, **kw)
+def _legenda_tamanho(fig: go.Figure, est: dict, nomes) -> None:
+    """Legenda compacta: um item por tamanho de modelo."""
+    vistos = []
+    for n in nomes:
+        g = est[n]["grupo"]
+        if g not in vistos:
+            vistos.append(g)
+            fig.add_trace(go.Bar(x=[None], y=[None], name=g, marker_color=est[n]["cor"], showlegend=True,
+                                 hoverinfo="skip"))
+    fig.update_layout(legend=dict(orientation="h", y=1.0, yanchor="bottom", x=0, title=None))
 
 
 # --------------------------------------------------------------------------
-# Ranking
+# 1a · Ranking geral
 # --------------------------------------------------------------------------
-def ranking(res: pd.DataFrame, cores: dict[str, str]) -> go.Figure:
-    d = res.dropna(subset=["acuracia"]).iloc[::-1]  # maior no topo
-    fig = go.Figure()
-    fig.add_trace(go.Bar(
-        x=d["acuracia"], y=d["nome"], orientation="h",
-        marker=dict(color=[cores[n] for n in d["nome"]], cornerradius=4), width=0.56,
-        customdata=np.stack([d["acertos"], d["avaliadas"], d["ic_inf"], d["ic_sup"],
-                             d["sem_letra"] + d["falhas"]], axis=-1),
-        hovertemplate="<b>%{y}</b><br>Acurácia: %{x:.1%}<br>Acertos: %{customdata[0]:.0f} de "
-                      "%{customdata[1]:.0f}<br>IC 95% (Wilson): %{customdata[2]:.1%} – %{customdata[3]:.1%}"
-                      "<br>Sem letra / falha: %{customdata[4]:.0f}<extra></extra>",
-    ))
-    for _, r in d.iterrows():  # intervalo de confiança como traço fino sobre a barra
-        fig.add_shape(type="line", x0=r["ic_inf"], x1=r["ic_sup"], y0=r["nome"], y1=r["nome"],
-                      line=dict(color=T.INK, width=1.4))
-        fig.add_annotation(x=r["ic_sup"], y=r["nome"], text=f"<b>{T.pct(r['acuracia'])}</b>", showarrow=False,
-                           xanchor="left", xshift=7, font=dict(size=12.5, color=T.INK))
-    _linha_acaso(fig, "x")
-    fig.add_annotation(x=ACASO, y=1, yref="paper", text="acaso 20%", showarrow=False, yanchor="bottom",
-                       font=dict(size=10.5, color=T.INK_3))
-    _base(fig, h=max(220, 46 * len(d) + 50), legenda=False)
-    fig.update_xaxes(range=[0, min(1, max(0.6, d["ic_sup"].max() + 0.12))], tickformat=".0%",
-                     showgrid=True, gridcolor=T.GRID)
-    fig.update_yaxes(showgrid=False, tickfont=dict(size=12.5, color=T.INK))
-    fig.update_layout(margin=dict(l=8, r=64, t=24, b=8))
-    for a in fig.layout.annotations:
-        a.update(xref="x", clicktoshow=False) if a.text and a.text.startswith("<b>") else None
-    return fig
-
-
-# --------------------------------------------------------------------------
-# Evolução por prova
-# --------------------------------------------------------------------------
-def evolucao(pp: pd.DataFrame, ordem_provas: list[str], cores: dict[str, str], modelos: list[str]) -> go.Figure:
-    fig = go.Figure()
-    for m in modelos:
-        s = pp[pp["nome"] == m].set_index("prova").reindex(ordem_provas).dropna(subset=["acuracia"])
-        if s.empty:
-            continue
-        fig.add_trace(go.Scatter(
-            x=s.index, y=s["acuracia"], name=m, mode="lines+markers",
-            line=dict(color=cores[m], width=2), marker=dict(size=9, line=dict(color=T.SURFACE, width=2)),
-            customdata=np.stack([s["acertos"], s["avaliadas"], s["q_ini"], s["q_fim"]], axis=-1),
-            hovertemplate=f"<b>{m}</b><br>%{{x}} (Q%{{customdata[2]:.0f}}–%{{customdata[3]:.0f}}): "
-                          "%{y:.1%}<br>%{customdata[0]:.0f} acertos de %{customdata[1]:.0f}<extra></extra>",
-        ))
-    _linha_acaso(fig)
-    _base(fig, h=400)
-    fig.update_xaxes(type="category", categoryorder="array", categoryarray=ordem_provas)
-    fig.update_yaxes(range=[0, 1], tickformat=".0%", title="Acurácia na prova")
-    return fig
-
-
-# --------------------------------------------------------------------------
-# Acumulada (um painel por prova — sequências não são concatenadas)
-# --------------------------------------------------------------------------
-def acumulada(ac: pd.DataFrame, provas: list[tuple[str, str]], cores: dict[str, str], modelos: list[str]) -> go.Figure:
-    n = len(provas)
-    fig = make_subplots(rows=1, cols=n, shared_yaxes=True, horizontal_spacing=0.035,
-                        subplot_titles=[rot for _, rot in provas])
-    for j, (pid, _) in enumerate(provas, start=1):
-        for m in modelos:
-            s = ac[(ac["nome"] == m) & (ac["id_prova"] == pid)]
-            if s.empty:
-                continue
-            fig.add_trace(go.Scatter(
-                x=s["Nquestao"], y=s["acc_acum"], name=m, legendgroup=m, showlegend=(j == 1),
-                mode="lines", line=dict(color=cores[m], width=1.8, shape="hv"),
-                customdata=np.stack([s["prova"], s["n_acum"]], axis=-1),
-                hovertemplate=f"<b>{m}</b><br>%{{customdata[0]}} · até a Q%{{x}}<br>"
-                              "Acurácia acumulada: %{y:.1%} (%{customdata[1]} questões válidas)<extra></extra>",
-            ), row=1, col=j)
-        fig.add_hline(ACASO, line=dict(color=T.INK_3, width=1, dash="dot"), row=1, col=j)
-    _base(fig, h=420)
-    fig.update_layout(margin=dict(l=8, r=16, t=34, b=8), legend=dict(y=-0.2))
-    fig.update_yaxes(range=[0, 1.02], tickformat=".0%")
-    fig.update_yaxes(title_text="Acurácia acumulada", row=1, col=1)
-    fig.update_xaxes(title_text="Nº da questão", showgrid=True, gridcolor=T.GRID)
-    fig.update_annotations(font=dict(size=12.5, color=T.INK))
-    return fig
-
-
-# --------------------------------------------------------------------------
-# Questões
-# --------------------------------------------------------------------------
-def distribuicao_acertos(pq: pd.DataFrame, n_modelos: int) -> go.Figure:
-    cont = pq["acertos"].value_counts().reindex(range(n_modelos + 1), fill_value=0)
-    cor = [T.SEQ[6] if k == n_modelos else ("#c2410c" if k == 0 else T.SEQ[4]) for k in cont.index]
+def ranking(res: pd.DataFrame, est: dict) -> go.Figure:
+    d = res.dropna(subset=["acuracia"]).iloc[::-1]
     fig = go.Figure(go.Bar(
-        x=cont.index, y=cont.values, marker=dict(color=cor, cornerradius=4), width=0.62,
-        text=cont.values, textposition="outside", textfont=dict(color=T.INK_2, size=11.5),
-        hovertemplate="%{x} de " + str(n_modelos) + " modelos acertaram: <b>%{y} questões</b><extra></extra>",
+        x=d["acuracia"], y=d["nome"], orientation="h", width=0.62, showlegend=False,
+        marker=dict(color=[est[n]["cor"] for n in d["nome"]], cornerradius=3),
+        customdata=d[["acertos", "avaliadas", "ic_inf", "ic_sup", "sem_letra"]].values,
+        hovertemplate="<b>%{y}</b><br>%{x:.1%} · %{customdata[0]:.0f}/%{customdata[1]:.0f}"
+                      "<br>IC 95%: %{customdata[2]:.1%}–%{customdata[3]:.1%}"
+                      "<br>Sem letra válida: %{customdata[4]:.0f}<extra></extra>",
     ))
-    _base(fig, h=320, legenda=False)
-    fig.update_xaxes(title="Modelos que acertaram a questão", dtick=1, tickmode="linear")
-    fig.update_yaxes(title="Questões", rangemode="tozero")
-    fig.update_layout(margin=dict(l=8, r=16, t=20, b=8))
-    return fig
-
-
-def mapa_questoes(df: pd.DataFrame, prova: str, modelos: list[str]) -> go.Figure:
-    """Matriz modelo × questão com a situação de cada resposta (anuladas omitidas)."""
-    d = df[(df["prova"] == prova) & (df["situacao"] != "Anulada")]
-    cats = list(T.SIT_CORES)
-    code = {c: i for i, c in enumerate(cats)}
-    w = d.pivot_table(index="nome", columns="Nquestao", values="situacao", aggfunc="first")
-    w = w.reindex([m for m in modelos if m in w.index])
-    letras = d.pivot_table(index="nome", columns="Nquestao", values="letra", aggfunc="first").reindex_like(w)
-    gab = d.drop_duplicates("Nquestao").set_index("Nquestao")["gabarito"].reindex(w.columns)
-    z = w.apply(lambda c: c.map(code)).values.astype(float)
-    k = len(cats)
-    escala = []
-    for i, c in enumerate(cats):
-        escala += [[i / k, T.SIT_CORES[c]], [(i + 1) / k, T.SIT_CORES[c]]]
-    hover = [[f"<b>{m}</b><br>{prova} · Q{q}<br>Resposta: {letras.loc[m, q] if pd.notna(letras.loc[m, q]) else '—'}"
-              f" · Gabarito: {gab[q]}<br>{w.loc[m, q]}" for q in w.columns] for m in w.index]
-    fig = go.Figure(go.Heatmap(z=z, x=[str(c) for c in w.columns], y=list(w.index), zmin=-0.5, zmax=k - 0.5,
-                               colorscale=escala, showscale=False, xgap=1.5, ygap=1.5,
-                               hovertext=hover, hovertemplate="%{hovertext}<extra></extra>"))
-    _base(fig, h=max(170, 30 * len(w.index) + 70), legenda=False)
-    fig.update_xaxes(type="category", title="Nº da questão", tickfont=dict(size=10),
-                     nticks=min(len(w.columns), 25))
-    fig.update_yaxes(autorange="reversed", showgrid=False, tickfont=dict(size=12, color=T.INK))
+    for _, r in d.iterrows():
+        fig.add_shape(type="line", x0=r["ic_inf"], x1=r["ic_sup"], y0=r["nome"], y1=r["nome"],
+                      line=dict(color=T.INK, width=1.2))
+        fig.add_annotation(x=r["ic_sup"], y=r["nome"], text=f"<b>{T.pct(r['acuracia'])}</b>", showarrow=False,
+                           xanchor="left", xshift=6, font=dict(size=12, color=T.INK))
+    fig.add_vline(ACASO, line=dict(color=T.INK_3, width=1, dash="dot"))
+    _legenda_tamanho(fig, est, d["nome"][::-1])
+    _base(fig, h=max(240, 30 * len(d) + 90))
+    fig.update_xaxes(range=[0, 1], tickformat=".0%", showgrid=True, gridcolor=T.GRID, dtick=0.2)
+    fig.update_yaxes(showgrid=False, tickfont=dict(color=T.INK))
+    fig.update_layout(margin=dict(l=8, r=30, t=30, b=8))
     return fig
 
 
 # --------------------------------------------------------------------------
-# Concordância
+# 1b · Ranking por prova (bar chart race)
 # --------------------------------------------------------------------------
-def matriz_concordancia(prop: pd.DataFrame, den: pd.DataFrame, rotulo: str) -> go.Figure:
-    z = prop.values.copy()
-    n = len(prop)
-    txt = [[("" if np.isnan(z[i, j]) else T.pct(z[i, j], 0)) for j in range(n)] for i in range(n)]
-    hov = [[f"<b>{prop.index[i]}</b><br>× {prop.columns[j]}<br>{rotulo}: "
-            f"{T.pct(z[i, j])}<br>Base: {den.iat[i, j]} questões com letra válida nos dois" for j in range(n)]
-           for i in range(n)]
-    fig = go.Figure(go.Heatmap(
-        z=z, x=list(prop.columns), y=list(prop.index), zmin=0, zmax=1,
-        colorscale=[[i / (len(T.SEQ) - 1), c] for i, c in enumerate(T.SEQ)],
-        text=txt, texttemplate="%{text}", textfont=dict(size=11.5), xgap=2, ygap=2,
-        hovertext=hov, hovertemplate="%{hovertext}<extra></extra>",
-        colorbar=dict(tickformat=".0%", thickness=8, outlinewidth=0, len=0.8),
-    ))
-    _base(fig, h=max(300, 52 * n + 130), legenda=False)
-    fig.update_yaxes(autorange="reversed", showgrid=False, tickfont=dict(color=T.INK))
-    fig.update_xaxes(tickangle=-28, tickfont=dict(color=T.INK))
+def corrida(pp: pd.DataFrame, ordem_provas: list[str], est: dict) -> go.Figure:
+    provas = [p for p in ordem_provas if p in set(pp["prova"])]
+    nomes = sorted(pp["nome"].unique())
+
+    def quadro(prova: str):
+        s = pp[pp["prova"] == prova].sort_values(["acuracia", "nome"], ascending=[True, False])
+        barra = go.Bar(
+            x=s["acuracia"], y=s["nome"], orientation="h", width=0.62,
+            marker=dict(color=[est[n]["cor"] for n in s["nome"]], cornerradius=3),
+            text=[T.pct(v) for v in s["acuracia"]], textposition="outside", cliponaxis=False,
+            textfont=dict(size=12, color=T.INK),
+            customdata=s[["acertos", "avaliadas"]].values,
+            hovertemplate="<b>%{y}</b><br>" + prova + ": %{x:.1%} (%{customdata[0]:.0f}/%{customdata[1]:.0f})"
+                          "<extra></extra>",
+        )
+        return barra, list(s["nome"])
+
+    barra0, ordem0 = quadro(provas[0])
+    frames = []
+    for p in provas:
+        b, ordem = quadro(p)
+        frames.append(go.Frame(name=p, data=[b], layout=dict(
+            yaxis=dict(categoryorder="array", categoryarray=ordem),
+            annotations=[dict(text=f"<b>{p}</b>", x=0.98, y=0.04, xref="paper", yref="paper", showarrow=False,
+                              xanchor="right", font=dict(size=34, color=T.GRID_STRONG))])))
+    fig = go.Figure(data=[barra0], frames=frames)
+    _base(fig, h=max(260, 30 * len(nomes) + 140), legenda=False)
+    fig.update_layout(
+        yaxis=dict(categoryorder="array", categoryarray=ordem0, showgrid=False, tickfont=dict(color=T.INK)),
+        annotations=frames[0].layout.annotations,
+        margin=dict(l=8, r=40, t=16, b=70),
+        updatemenus=[dict(
+            type="buttons", direction="left", x=0, y=-0.02, xanchor="left", yanchor="top", showactive=False,
+            pad=dict(t=34), bgcolor=T.SURFACE, bordercolor=T.BORDER, font=dict(color=T.INK),
+            buttons=[
+                dict(label="▶ Reproduzir", method="animate",
+                     args=[None, dict(frame=dict(duration=1600, redraw=True), transition=dict(duration=600),
+                                      fromcurrent=True, mode="immediate")]),
+                dict(label="❚❚", method="animate",
+                     args=[[None], dict(frame=dict(duration=0, redraw=False), mode="immediate")]),
+            ])],
+        sliders=[dict(
+            active=0, x=0.26, len=0.74, y=-0.02, yanchor="top", pad=dict(t=30), currentvalue=dict(visible=False),
+            bgcolor=T.GRID, bordercolor=T.BORDER, activebgcolor=T.ACCENT, font=dict(color=T.INK_2),
+            steps=[dict(label=p, method="animate",
+                        args=[[p], dict(frame=dict(duration=0, redraw=True), transition=dict(duration=400),
+                                        mode="immediate")]) for p in provas])],
+    )
+    fig.update_xaxes(range=[0, 1], tickformat=".0%", showgrid=True, gridcolor=T.GRID, dtick=0.2)
+    fig.add_vline(ACASO, line=dict(color=T.INK_3, width=1, dash="dot"))
     return fig
 
 
 # --------------------------------------------------------------------------
-# Tempo
+# 2 · Evolução por prova
 # --------------------------------------------------------------------------
-def _ticks_log(valores: pd.Series) -> dict:
-    """Marcas legíveis (1–2–5) para eixos logarítmicos de tempo."""
-    v = valores.dropna()
-    v = v[v > 0]
-    if v.empty:
-        return {}
-    base = [0.1, 0.2, 0.5, 1, 2, 5, 10, 20, 50, 100, 200, 500, 1000]
-    vals = [t for t in base if v.min() / 1.5 <= t <= v.max() * 1.5] or base
-    return dict(tickvals=vals, ticktext=[T.num(t, 1 if t < 1 else 0) for t in vals])
-def tempo_distribuicao(df: pd.DataFrame, cores: dict[str, str], modelos: list[str]) -> go.Figure:
+def evolucao(pp: pd.DataFrame, ordem_provas: list[str], est: dict, nomes: list[str]) -> go.Figure:
     fig = go.Figure()
-    for m in modelos[::-1]:
-        s = df.loc[df["nome"] == m, "tempo_s"].dropna()
+    for n in nomes:
+        s = pp[pp["nome"] == n].set_index("prova").reindex(ordem_provas).dropna(subset=["acuracia"])
         if s.empty:
             continue
-        fig.add_trace(go.Box(x=s, name=m, orientation="h", marker=dict(color=cores[m], size=3),
-                             line=dict(width=1.4, color=cores[m]), fillcolor="rgba(0,0,0,0)",
-                             boxpoints="outliers", hoverinfo="x"))
-    _base(fig, h=max(260, 44 * len(modelos) + 80), legenda=False)
-    fig.update_xaxes(type="log", title="Segundos por questão (escala log)", showgrid=True, gridcolor=T.GRID,
-                     **_ticks_log(df["tempo_s"]))
-    fig.update_yaxes(showgrid=False, tickfont=dict(color=T.INK))
-    return fig
-
-
-def velocidade_acuracia(res: pd.DataFrame, cores: dict[str, str]) -> go.Figure:
-    fig = go.Figure()
-    d = res.dropna(subset=["tempo_mediano", "acuracia"])
-    for _, r in d.iterrows():
+        e = est[n]
         fig.add_trace(go.Scatter(
-            x=[r["tempo_mediano"]], y=[r["acuracia"]], name=r["nome"], mode="markers",
-            marker=dict(size=13, color=cores[r["nome"]], line=dict(color=T.SURFACE, width=2)),
-            error_y=dict(type="data", symmetric=False, array=[r["ic_sup"] - r["acuracia"]],
-                         arrayminus=[r["acuracia"] - r["ic_inf"]], color=cores[r["nome"]], thickness=1, width=0),
-            hovertemplate=f"<b>{r['nome']}</b><br>Tempo mediano: {T.seg(r['tempo_mediano'])}"
-                          f"<br>Acurácia: {T.pct(r['acuracia'])} (IC {T.pct(r['ic_inf'])} – {T.pct(r['ic_sup'])})"
+            x=s.index, y=s["acuracia"], name=n, mode="lines+markers",
+            line=dict(color=e["cor"], width=2, dash=e["traco"]),
+            marker=dict(size=8, symbol=e["simbolo"], line=dict(color=T.SURFACE, width=1.5)),
+            customdata=s[["acertos", "avaliadas"]].values,
+            hovertemplate=f"<b>{n}</b><br>%{{x}}: %{{y:.1%}} (%{{customdata[0]:.0f}}/%{{customdata[1]:.0f}})"
                           "<extra></extra>",
         ))
-    _linha_acaso(fig)
-    _base(fig, h=420)
-    fig.update_layout(legend=dict(y=-0.22))
-    fig.update_xaxes(type="log", title="Tempo mediano por questão (s, escala log)", showgrid=True,
-                     gridcolor=T.GRID, **_ticks_log(d["tempo_mediano"]))
-    fig.update_yaxes(range=[0, 1], tickformat=".0%", title="Acurácia")
+    fig.add_hline(ACASO, line=dict(color=T.INK_3, width=1, dash="dot"))
+    _base(fig, h=460)
+    fig.update_layout(legend=dict(orientation="v", x=1.01, y=1, yanchor="top", font=dict(size=11.5)))
+    fig.update_xaxes(type="category", categoryorder="array", categoryarray=ordem_provas)
+    fig.update_yaxes(range=[0, 1], tickformat=".0%", dtick=0.2)
     return fig
 
 
 # --------------------------------------------------------------------------
-# Distribuição das respostas
+# Tempo × acurácia
 # --------------------------------------------------------------------------
-def desvio_letras(dl: pd.DataFrame, modelos: list[str]) -> go.Figure:
-    """Diferença (p.p.) entre a frequência de cada letra no modelo e no gabarito."""
-    letras = list("ABCDE")
-    gab = dl[dl["serie"] == "Gabarito oficial"].set_index("letra")["pct"]
-    linhas = [m for m in modelos if m in dl["serie"].unique()]
-    z, txt, hov = [], [], []
-    for m in linhas:
-        s = dl[dl["serie"] == m].set_index("letra")
-        row = [s.loc[l, "pct"] - gab[l] for l in letras]
-        z.append(row)
-        txt.append([("0" if round(v * 100) == 0 else T.pp(v, 0).replace(" p.p.", "")) for v in row])
-        hov.append([f"<b>{m}</b><br>Letra {l}: {T.pct(s.loc[l, 'pct'])} das respostas "
-                    f"({s.loc[l, 'n']} de {s.loc[l, 'total']})<br>Gabarito: {T.pct(gab[l])}<br>"
-                    f"Diferença: {T.pp(s.loc[l, 'pct'] - gab[l])}" for l in letras])
-    lim = max(0.05, float(np.nanmax(np.abs(z)))) if z else 0.1
-    fig = go.Figure(go.Heatmap(
-        z=z, x=[f"Letra {l}" for l in letras], y=linhas, zmin=-lim, zmax=lim, colorscale=T.DIV,
-        text=txt, texttemplate="%{text}", textfont=dict(size=12), xgap=2, ygap=2,
-        hovertext=hov, hovertemplate="%{hovertext}<extra></extra>",
-        colorbar=dict(title=dict(text="p.p.", font=dict(size=11)), thickness=8, outlinewidth=0, len=0.8,
-                      tickvals=[-lim, 0, lim], ticktext=[T.pp(-lim, 0), "0", T.pp(lim, 0)]),
-    ))
-    _base(fig, h=max(240, 44 * len(linhas) + 90), legenda=False)
-    fig.update_yaxes(autorange="reversed", showgrid=False, tickfont=dict(color=T.INK))
-    fig.update_xaxes(side="top", tickfont=dict(color=T.INK))
+def tempo_acuracia(res: pd.DataFrame, est: dict) -> go.Figure:
+    d = res.dropna(subset=["tempo_mediano", "acuracia"])
+    fig = go.Figure()
+    for _, r in d.iterrows():
+        e = est[r["nome"]]
+        fig.add_trace(go.Scatter(
+            x=[r["tempo_mediano"]], y=[r["acuracia"]], name=r["nome"], mode="markers",
+            marker=dict(size=12, color=e["cor"], symbol=e["simbolo"], line=dict(color=T.SURFACE, width=1.5)),
+            hovertemplate=f"<b>{r['nome']}</b><br>{T.seg(r['tempo_mediano'])} por questão (mediana)"
+                          f"<br>{T.pct(r['acuracia'])}<extra></extra>",
+        ))
+    fig.add_hline(ACASO, line=dict(color=T.INK_3, width=1, dash="dot"))
+    _base(fig, h=440)
+    fig.update_layout(legend=dict(orientation="v", x=1.01, y=1, yanchor="top", font=dict(size=11.5)))
+    v = d["tempo_mediano"]
+    marcas = [t for t in [0.1, 0.2, 0.5, 1, 2, 5, 10, 20, 50, 100] if v.min() / 1.5 <= t <= v.max() * 1.5]
+    fig.update_xaxes(type="log", title="Segundos por questão (mediana, escala log)", showgrid=True,
+                     gridcolor=T.GRID, tickvals=marcas, ticktext=[T.num(t, 1 if t < 1 else 0) for t in marcas])
+    fig.update_yaxes(range=[0, 1], tickformat=".0%", dtick=0.2)
+    return fig
+
+
+def tempo_distribuicao(df: pd.DataFrame, est: dict, nomes: list[str]) -> go.Figure:
+    """Distribuição do tempo por questão (boxplot horizontal, escala log)."""
+    fig = go.Figure()
+    for n in nomes[::-1]:
+        s = df.loc[df["nome"] == n, "tempo_s"].dropna()
+        if s.empty:
+            continue
+        c = est[n]["cor"]
+        fig.add_trace(go.Box(x=s, name=n, orientation="h", marker=dict(color=c, size=3), line=dict(width=1.3, color=c),
+                             fillcolor="rgba(0,0,0,0)", boxpoints="outliers", hoverinfo="x"))
+    _base(fig, h=max(300, 26 * len(nomes) + 90), legenda=False)
+    v = df["tempo_s"].dropna()
+    v = v[v > 0]
+    marcas = [t for t in [0.05, 0.1, 0.2, 0.5, 1, 2, 5, 10, 20, 50, 100, 200] if v.min() / 1.5 <= t <= v.max() * 1.5]
+    fig.update_xaxes(type="log", title="Segundos por questão (escala log)", showgrid=True, gridcolor=T.GRID,
+                     tickvals=marcas, ticktext=[T.num(t, 2 if t < 0.1 else (1 if t < 1 else 0)) for t in marcas])
+    fig.update_yaxes(showgrid=False, tickfont=dict(color=T.INK, size=11.5))
     return fig
