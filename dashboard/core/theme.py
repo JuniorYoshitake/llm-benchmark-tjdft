@@ -55,10 +55,13 @@ CSS = f"""
 <style>
 html, body, [class*="css"], .stApp, .stMarkdown, button, input, textarea {{ font-family: {FONT}; }}
 .stApp {{ background: {BG}; }}
-header[data-testid="stHeader"] {{ background: transparent; height: 0; }}
-#MainMenu, footer, [data-testid="stToolbar"], [data-testid="stDecoration"] {{ display: none !important; }}
+header[data-testid="stHeader"] {{ background: transparent; }}
+/* Esconde só o menu, o rodapé e o botão Deploy — o botão de reabrir a barra lateral precisa ficar visível */
+#MainMenu, footer, [data-testid="stDecoration"], [data-testid="stAppDeployButton"], [data-testid="stToolbarActions"] {{ display: none !important; }}
 .block-container {{ padding-top: 1.6rem; padding-bottom: 3rem; max-width: 1480px; }}
-section[data-testid="stSidebar"] {{ border-right: 1px solid {BORDER}; min-width: 330px !important; }}
+section[data-testid="stSidebar"] {{ border-right: 1px solid {BORDER}; }}
+/* Largura extra só com a barra aberta; fechada, ela precisa poder encolher */
+section[data-testid="stSidebar"][data-collapsed="false"] {{ min-width: 330px !important; }}
 section[data-testid="stSidebar"] .block-container {{ padding-top: 1.2rem; }}
 h1, h2, h3, h4 {{ color: {INK}; letter-spacing: -0.01em; }}
 
